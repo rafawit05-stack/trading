@@ -32,10 +32,22 @@ class Fundamentals:
     next_earnings_date: dt.date | None = None
 
 
+def _clean_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
+    """Verwirft Zeilen ohne vollstaendige Kurse.
+
+    Yahoo liefert fuer Xetra-Titel und ^GDAXI gelegentlich eine angehaengte
+    Zeile mit NaN-Kursen (z.B. fuer einen noch nicht abgeschlossenen Handelstag).
+    Ohne diese Bereinigung wird ``iloc[-1]`` zu NaN: G3 meldet dann
+    "+nan% vs. +nan%", R:R wird 0.00 und jeder Kandidat faellt durch.
+    """
+    df = df[["Open", "High", "Low", "Close", "Volume"]]
+    return df.dropna(subset=["Open", "High", "Low", "Close"])
+
+
 def _read_price_csv(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path, parse_dates=["Date"])
     df = df.set_index("Date").sort_index()
-    return df[["Open", "High", "Low", "Close", "Volume"]]
+    return _clean_ohlcv(df)
 
 
 def load_price_history(
@@ -57,7 +69,10 @@ def load_price_history(
     df = yf.Ticker(ticker).history(period=period, interval="1d", auto_adjust=False)
     if df.empty:
         raise ValueError(f"Keine Kursdaten von yfinance fuer '{ticker}' erhalten.")
-    return df[["Open", "High", "Low", "Close", "Volume"]]
+    df = _clean_ohlcv(df)
+    if df.empty:
+        raise ValueError(f"Nur unvollstaendige Kursdaten von yfinance fuer '{ticker}' erhalten.")
+    return df
 
 
 def load_benchmark_history(market: str, data_source: str = "yfinance", price_dir: Path | None = None, period: str = "2y") -> pd.DataFrame:

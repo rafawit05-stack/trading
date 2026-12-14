@@ -135,3 +135,28 @@ def test_sector_concentration_ignores_rejected_candidates():
     ]
 
     assert sector_concentration_warnings(results, max_per_sector=2) == []
+
+
+def test_trailing_nan_row_from_data_source_is_dropped(tmp_path, uptrend_df, flat_df):
+    # Yahoo haengt fuer Xetra-Titel/^GDAXI manchmal eine Zeile mit NaN-Kursen an.
+    # Frueher lieferte das "G3: Aktie +nan% vs. Benchmark +nan%" und R:R 0.00.
+    import numpy as np
+    import pandas as pd
+
+    def with_nan_tail(df):
+        tail = pd.DataFrame(
+            {c: [np.nan] for c in df.columns}, index=[df.index[-1] + pd.offsets.BDay(1)]
+        )
+        tail.index.name = "Date"
+        return pd.concat([df, tail])
+
+    _write_csv(with_nan_tail(uptrend_df), tmp_path / "SAP.DE.csv")
+    _write_csv(with_nan_tail(flat_df), tmp_path / "BENCHMARK_EU.csv")
+
+    candidate = CandidateInput(ticker="SAP.DE", market="EU", playbook="A")
+    result = evaluate_candidate(candidate, data_source="csv", price_dir=tmp_path)
+
+    g3 = next(g for g in result.gates if g.code == "G3")
+    assert "nan" not in g3.detail
+    assert g3.status == "pass"
+    assert result.risk_plan.rr_after_costs > 0
